@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watchlight · 8-Camera Natural Language CCTV Search</title>
+<style>
+/* ---------- Design tokens: ink-blue night, one cyan accent, red only for REC/alerts ---------- */
+:root{--bg:#05080e;--ink:#e7edf6;--mute:#8693a8;--acc:#5eead4;--rec:#ff4d5e;--ok:#7ee787;
+ --glass:rgba(255,255,255,.05);--line:rgba(255,255,255,.1);--r:16px;
+ font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--ink);background:
+ radial-gradient(900px 500px at 12% -10%,rgba(94,234,212,.14),transparent 60%),
+ radial-gradient(800px 500px at 100% 0,rgba(88,120,255,.14),transparent 60%),var(--bg)}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--glass);border:1px solid var(--line);border-radius:10px;padding:.5rem .8rem;
+ transition:transform .15s,background .2s,border-color .2s}
+button:hover{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.25)}
+button:active{transform:scale(.96)}
+button:focus-visible,input:focus-visible,canvas:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.primary{background:var(--acc);color:#04201b;border-color:transparent;font-weight:650}
+button.on{border-color:var(--acc);color:var(--acc)}
+.glass{background:var(--glass);border:1px solid var(--line);border-radius:var(--r);
+ backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%)}
+.wrap{max-width:1500px;margin:0 auto;padding:16px;display:grid;gap:16px}
+.top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px 16px}
+.top h1{font-size:1.15rem;margin:0 auto 0 0;letter-spacing:.2px}
+.top .btns{display:flex;flex-wrap:wrap;gap:8px}
+.status{display:flex;flex-direction:column;gap:5px;min-width:230px;font-size:.78rem;color:var(--mute)}
+.bar{height:6px;border-radius:9px;background:rgba(255,255,255,.1);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),#7aa2ff);transition:width .3s}
+.search{padding:14px 16px;display:grid;gap:10px}
+.search input{width:100%;padding:.9rem 1.1rem;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.35);font-size:1.05rem}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{border-radius:99px;font-size:.85rem;color:var(--mute)}
+.chips button:hover{color:var(--ink)}
+/* 2x4 grid on desktop, 2 columns on tablets, 1 on phones */
+#grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.tile{overflow:hidden;display:flex;flex-direction:column;transition:transform .2s,border-color .2s}
+.tile:hover{transform:translateY(-2px);border-color:rgba(94,234,212,.5)}
+.tile header,.tile footer{display:flex;align-items:center;gap:8px;padding:7px 10px;font-size:.78rem}
+.tile header span{color:var(--mute);margin-right:auto}
+.tile canvas{width:100%;aspect-ratio:16/9;display:block;background:#000;cursor:zoom-in}
+.tile footer{color:var(--mute);flex-wrap:wrap}
+.tile nav{margin-left:auto;display:flex;gap:4px}
+.tile nav button{padding:.15rem .5rem;font-size:.72rem;border-radius:7px}
+.rec{font-style:normal;color:var(--rec);font-weight:700;font-size:.72rem;animation:blink 1.4s steps(2,jump-none) infinite}
+.rec::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--rec);margin-right:5px}
+@keyframes blink{50%{opacity:.25}}
+h2{font-size:1rem;margin:0}
+#results{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;padding:0 16px 16px}
+.res-h{display:flex;justify-content:space-between;padding:14px 16px 10px;color:var(--mute);font-size:.85rem}
+.card{overflow:hidden;animation:pop .25s ease both}
+@keyframes pop{from{opacity:0;transform:scale(.96)}}
+.card img{width:100%;display:block;aspect-ratio:16/9;object-fit:cover;background:#000}
+.card div{padding:8px 10px;display:grid;gap:6px;font-size:.82rem}
+.badge{justify-self:start;padding:2px 9px;border-radius:99px;font-weight:700;background:rgba(94,234,212,.15);color:var(--acc)}
+.badge.lo{background:rgba(255,255,255,.08);color:var(--mute)}
+.hl{display:block;position:relative}
+.bx{position:absolute;border:2px solid var(--acc);border-radius:4px;box-shadow:0 0 0 1px #000,0 0 12px var(--acc)}
+.empty{grid-column:1/-1;color:var(--mute);padding:10px 0}
+/* Cinema modal */
+#modal{position:fixed;inset:0;display:none;place-items:center;background:rgba(2,4,8,.8);backdrop-filter:blur(8px);z-index:10;padding:12px}
+#modal.open{display:grid;animation:fade .2s}
+@keyframes fade{from{opacity:0}}
+#modal .box{width:min(1100px,100%);padding:12px;display:grid;gap:10px;animation:zoom .25s cubic-bezier(.2,.9,.3,1.1)}
+@keyframes zoom{from{transform:scale(.92)}}
+#modal .bar2{display:flex;gap:8px;align-items:center}
+#modal .bar2 b{margin-right:auto}
+#mcv{width:100%;aspect-ratio:16/9;background:#000;border-radius:10px;display:block}
+#scrub{width:100%;accent-color:var(--acc)}
+#toast{position:fixed;bottom:18px;left:50%;transform:translate(-50%,30px);opacity:0;transition:.3s;z-index:20;padding:10px 16px;max-width:90vw}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+@media(max-width:1000px){#grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:560px){#grid{grid-template-columns:1fr}.status{min-width:100%}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="glass top">
+    <h1>Watchlight — search your cameras in plain English</h1>
+    <div class="status"><span id="stTxt">Starting…</span><div class="bar"><i id="stBar"></i></div></div>
+    <div class="btns">
+      <button class="primary" id="bLive">Start live cameras</button>
+      <button class="primary" id="bAdd">Add video file</button>
+      <button class="primary" id="bIndex">Index All 8 Feeds</button>
+      <button id="bAuto" aria-pressed="false">Auto-index live: off</button>
+      <button id="bDet" aria-pressed="false">Object detection: off</button>
+      <button id="bExp">Export JSON</button>
+      <button id="bImp">Import JSON</button>
+      <button id="bClr">Clear index</button>
+      <button id="bModel">Offline mode</button>
+      <input type="file" id="fImp" accept="application/json" hidden>
+    </div>
+  </section>
+
+  <section class="glass search">
+    <input id="q" type="search" placeholder="Describe what you're looking for, e.g. person with red backpack" autocomplete="off" aria-label="Search cameras">
+    <div class="chips" id="chips"></div>
+  </section>
+
+  <section id="grid" aria-label="Camera grid"></section>
+
+  <section class="glass">
+    <div class="res-h"><h2>Matches</h2><span id="resMeta">Index the feeds, then search.</span></div>
+    <div id="results"><p class="empty">No results yet. Press “Index All 8 Feeds”, then type a description above.</p></div>
+  </section>
+</div>
+
+<div id="modal" role="dialog" aria-modal="true" aria-label="Camera view">
+  <div class="glass box">
+    <div class="bar2"><b id="mTitle"></b><button id="mPlay">Play / pause</button><button id="mDet">Detection</button><button id="mClose">Close</button></div>
+    <div style="position:relative"><canvas id="mcv" width="960" height="540"></canvas><img id="still" hidden alt="Matched frame" style="position:absolute;right:10px;top:10px;width:26%;border:2px solid var(--acc);border-radius:8px"></div>
+    <input id="scrub" type="range" min="0" max="60" step="0.1" value="0" aria-label="Seek">
+  </div>
+</div>
+<div id="toast" class="glass"></div>
+
+<script type="module">
+/* =====================================================================
+   CONFIG & HELPERS
+   ===================================================================== */
+const CDN = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.0.2";
+const MODEL = "Xenova/clip-vit-base-patch32", DET_MODEL = "Xenova/yolos-tiny";
+const W = 320, H = 180;          // logical canvas size for every feed (low RAM, pixel-art CCTV look)
+const LOOP = 60, STEP = 2;       // demo loop length / keyframe sampling interval (seconds)
+const LS_KEY = "watchlight-index-v1";
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const mmss = t => `${String(Math.floor(t/60)).padStart(2,"0")}:${String(Math.floor(t%60)).padStart(2,"0")}`;
+function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toast.id); toast.id=setTimeout(()=>t.classList.remove("show"),3500); }
+function norm(a){ let n=0; for(const x of a) n+=x*x; n=Math.sqrt(n)||1; return Array.from(a,x=>+(x/n).toFixed(3)); }
+const dot = (a,b)=>{ let s=0; for(let i=0;i<a.length;i++) s+=a[i]*b[i]; return s; };
+
+/* =====================================================================
+   AI ENGINE: CLIP in-browser, with local-files and keyword fallbacks
+   engine = "clip" (real embeddings) | "lexical" (offline hashed-keyword vectors)
+   ===================================================================== */
+let TF=null, tok, txtModel, visModel, proc, detector=null, engine="loading";
+function setStatus(txt,pct){ $("#stTxt").textContent=txt; if(pct!=null) $("#stBar").style.width=pct+"%"; }
+
+// Lexical fallback: hash words into a 512-dim vector so the same cosine pipeline works with no model.
+const STOP=new Set("a an the of in on at with near to by and is for".split(" "));
+const SYN={delivery:"van",truck:"van",vehicle:"van",sprinting:"running",runner:"running",run:"running",jogging:"running",
+  intruder:"unauthorized",trespasser:"unauthorized",rucksack:"backpack",bag:"backpack",people:"person",man:"person",woman:"person",automobile:"car"};
+function lexEmbed(text){
+  const v=new Float32Array(512);
+  for(let w of text.toLowerCase().match(/[a-z]+/g)||[]){
+    w=SYN[w]||w; if(STOP.has(w)) continue;
+    let h=2166136261; for(const c of w){ h^=c.charCodeAt(0); h=Math.imul(h,16777619); }
+    v[(h>>>0)%512]+=1;
+  }
+  return norm(v);
+}
+
+function useFallback(why){
+  engine="lexical"; setStatus(`Offline mode (keyword vectors) — ${why}`,100);
+  $("#bModel").textContent="Retry CLIP load";
+}
+
+async function loadModels(){
+  engine="loading"; $("#bModel").textContent="Offline mode"; setStatus("Loading AI engine…",2);
+  try{ TF = TF || await import(CDN); }
+  catch(e){ return useFallback("CDN unreachable"); }
+  const files={};
+  const progress=p=>{
+    if(p.status==="progress"){ files[p.file]=p.progress; const v=Object.values(files); const avg=v.reduce((a,b)=>a+b,0)/v.length;
+      setStatus(`Downloading CLIP: ${p.file.split("/").pop()} (${avg.toFixed(0)}%)`,avg); }
+  };
+  // Try the Hugging Face hub first, then ./models/ for fully offline use.
+  for(const src of ["remote","local"]){
+    try{
+      TF.env.allowRemoteModels = src==="remote"; TF.env.allowLocalModels = src==="local"; TF.env.localModelPath="./models/";
+      const o={progress_callback:progress};
+      tok = await TF.AutoTokenizer.from_pretrained(MODEL,o);
+      txtModel = await TF.CLIPTextModelWithProjection.from_pretrained(MODEL,o);
+      proc = await TF.AutoProcessor.from_pretrained(MODEL,o);
+      visModel = await TF.CLIPVisionModelWithProjection.from_pretrained(MODEL,o);
+      engine="clip"; setStatus(`CLIP ready (${src==="remote"?"downloaded / cached":"local files"}) — runs on CPU, no GPU needed`,100);
+      return;
+    }catch(e){ console.warn("Model load failed from",src,e); }
+  }
+  useFallback("model files not reachable");
+}
+
+async function embedImage(dataUrl,tags){
+  if(engine==="clip"){
+    const img=await TF.RawImage.fromURL(dataUrl);
+    const {image_embeds}=await visModel(await proc(img));
+    return norm(image_embeds.data);
+  }
+  return lexEmbed(tags||"video frame");
+}
+async function embedText(q){
+  if(engine==="clip"){
+    const {text_embeds}=await txtModel(tok([q],{padding:true,truncation:true}));
+    return norm(text_embeds.data);
+  }
+  return lexEmbed(q);
+}
+
+/* =====================================================================
+   SYNTHETIC CCTV SCENES (deterministic functions of time, so any
+   timestamp can be re-rendered for indexing and "Jump to Clip")
+   ===================================================================== */
+const COL={blue:"#3b6fd8",black:"#202228",gray:"#8a8f99",green:"#3a9a5b",orange:"#e8862a",white:"#e9edf2",red:"#d23a3a",yellow:"#e6d23a",dark:"#2b2b33"};
+// actor: type, colour, bag colour, visible t0..t1 (s), path x0..x1, ground y, running?, note
+const A=(type,color,bag,t0,t1,x0,x1,y,run=false,note="")=>({type,color,bag,t0,t1,x0,x1,y,run,note});
+const CAMS=[
+ {id:"CAM-01",name:"Main Gate",kind:"gate",actors:[A("person","blue","",4,20,20,300,125),A("person","black","red",24,44,300,40,130),A("van","white","",48,58,-40,360,152)]},
+ {id:"CAM-02",name:"Lobby",kind:"lobby",actors:[A("person","gray","",2,16,40,280,130),A("person","green","red",20,36,280,60,135),A("person","orange","",40,46,20,300,130,true)]},
+ {id:"CAM-03",name:"Parking Lot",kind:"lot",actors:[A("car","red","",3,15,-30,350,140),A("van","white","",18,30,350,-40,150),A("person","blue","blue",34,50,30,290,135),A("car","black","",50,58,-30,350,145)]},
+ {id:"CAM-04",name:"Corridor A",kind:"corridor",actors:[A("person","black","",5,25,30,290,140),A("person","white","red",30,50,290,30,140),A("person","yellow","",54,59,20,300,140,true)]},
+ {id:"CAM-05",name:"Server Room",kind:"server",actors:[A("person","dark","",12,30,20,245,140,false,"unauthorized"),A("person","yellow","",40,55,300,60,140)]},
+ {id:"CAM-06",name:"Loading Bay",kind:"bay",actors:[A("van","white","",5,25,-40,300,150),A("person","orange","",10,30,40,200,135),A("van","white","",35,55,350,60,150)]},
+ {id:"CAM-07",name:"East Stairwell",kind:"stairs",actors:[A("person","gray","",6,22,40,280,135),A("person","red","red",30,38,290,30,135,true),A("person","blue","",44,58,30,280,135)]},
+ {id:"CAM-08",name:"Perimeter",kind:"perimeter",actors:[A("person","black","",8,30,20,300,140),A("car","white","",36,48,350,-30,150),A("person","green","",50,57,20,300,140,true)]},
+];
+CAMS.forEach((c,i)=>Object.assign(c,{i,mode:"demo",t:i*7,frame:0,video:Object.assign(document.createElement("video"),{muted:true,playsInline:true,loop:true}),tags:"",boxes:[]}));
+
+function drawBackground(g,kind,i){
+  const gr=g.createLinearGradient(0,0,0,H); gr.addColorStop(0,`hsl(${200+i*9} 18% 17%)`); gr.addColorStop(1,`hsl(${200+i*9} 12% 8%)`);
+  g.fillStyle=gr; g.fillRect(0,0,W,H);
+  g.strokeStyle="rgba(255,255,255,.12)"; g.fillStyle="rgba(255,255,255,.08)"; g.lineWidth=1; g.beginPath();
+  if(kind==="gate"){ g.rect(250,70,50,60); g.moveTo(0,110); g.lineTo(W,110); }
+  if(kind==="lobby"){ for(let x=0;x<W;x+=40){g.moveTo(x,100);g.lineTo(x,H);} g.rect(110,85,100,18); }
+  if(kind==="lot"){ for(let x=20;x<W;x+=50){g.moveTo(x,115);g.lineTo(x-14,H);} }
+  if(kind==="corridor"){ g.moveTo(0,0);g.lineTo(110,90);g.moveTo(W,0);g.lineTo(210,90);g.rect(110,90,100,40); }
+  if(kind==="server"){ for(let x=15;x<200;x+=45) g.rect(x,45,34,95); g.fillRect(250,60,40,80); }
+  if(kind==="bay"){ g.rect(30,40,120,90); g.rect(180,40,120,90); }
+  if(kind==="stairs"){ for(let k=0;k<7;k++){ g.moveTo(40+k*30,150-k*14); g.lineTo(70+k*30,150-k*14); } }
+  if(kind==="perimeter"){ for(let x=0;x<W;x+=16){g.moveTo(x,60);g.lineTo(x,130);} g.moveTo(0,60);g.lineTo(W,60); }
+  g.stroke();
+}
+function drawActor(g,a,x,tt){
+  const y=a.y, dir=Math.sign(a.x1-a.x0)||1, c=COL[a.color];
+  if(a.type==="person"){
+    const sw=Math.sin(tt*(a.run?14:7))*(a.run?7:3.5);
+    g.strokeStyle="#111"; g.lineWidth=3; g.beginPath(); g.moveTo(x,y-14); g.lineTo(x+sw,y); g.moveTo(x,y-14); g.lineTo(x-sw,y); g.stroke();
+    g.fillStyle=c; g.fillRect(x-5,y-29,10,16);
+    if(a.bag){ g.fillStyle=COL[a.bag]; g.fillRect(x-dir*9-(dir>0?0:-3),y-28,6,11); }
+    g.fillStyle="#d9b08c"; g.beginPath(); g.arc(x,y-33,4.3,0,7); g.fill();
+    return {x:x-11,y:y-38,w:22,h:38};
+  }
+  const van=a.type==="van", w=van?60:44, h=van?26:15;
+  g.fillStyle=c; g.fillRect(x-w/2,y-h-4,w,h); g.fillStyle="rgba(0,0,0,.45)"; g.fillRect(x+dir*w*.18-7,y-h,14,van?9:6);
+  g.fillStyle="#0a0a0a"; for(const k of[-.3,.3]){ g.beginPath(); g.arc(x+k*w,y-3,5,0,7); g.fill(); }
+  return {x:x-w/2,y:y-h-4,w,h:h+8};
+}
+// Renders the scene at time t; returns visible boxes and records text tags (used by the lexical fallback)
+function scene(g,cam,t){
+  drawBackground(g,cam.kind,cam.i);
+  const tt=t%LOOP, boxes=[], tags=[cam.name];
+  for(const a of cam.actors){
+    if(tt<a.t0||tt>a.t1) continue;
+    const x=a.x0+(a.x1-a.x0)*(tt-a.t0)/(a.t1-a.t0), b=drawActor(g,a,x,tt);
+    let label=a.type, tag;
+    if(a.type==="person"){ tag=`person ${a.color}${a.bag?` ${a.bag} backpack`:""}${a.run?" running":""}${cam.kind==="server"?" near server door":""} ${a.note}`; }
+    else if(a.type==="van"){ tag=`${a.color} delivery van truck`; label="truck"; }
+    else tag=`${a.color} car`;
+    tags.push(tag); boxes.push({...b,label});
+  }
+  cam.boxes=boxes; cam.tags=tags.join(" ");
+}
+
+/* Draw any source (demo / webcam / file) into a context; ov = timestamp overlay */
+function drawCam(cam,g,w,h,t,ov=true){
+  g.save(); g.scale(w/W,h/H);
+  if(cam.mode==="demo") scene(g,cam,t);
+  else if(cam.video.readyState>=2) g.drawImage(cam.video,0,0,W,H);
+  else { g.fillStyle="#000"; g.fillRect(0,0,W,H); g.fillStyle="#666"; g.font="14px monospace"; g.fillText("NO SIGNAL",125,95); }
+  if(ov){
+    const d=new Date(BASE+t*1000), p=n=>String(n).padStart(2,"0");
+    g.font="bold 11px ui-monospace,monospace"; g.fillStyle="rgba(0,0,0,.55)"; g.fillRect(0,H-16,W,16);
+    g.fillStyle="#d8ffe9"; g.fillText(`${cam.id} ${cam.name.toUpperCase()}`,6,H-5);
+    g.fillText(`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`,W-134,H-5);
+  }
+  g.restore();
+}
+const BASE=new Date().setHours(9,0,0,0);
+const clockOf=c=>c.mode==="file"?c.video.currentTime:c.t;   // seconds on the camera's own timeline
+
+/* =====================================================================
+   GRID, SOURCES & MODAL
+   ===================================================================== */
+const grid=$("#grid");
+CAMS.forEach(c=>{
+  const el=document.createElement("article"); el.className="glass tile";
+  el.innerHTML=`<header><b>${c.id}</b><span>${c.name}</span><i class="rec">REC</i></header>
+   <canvas width="${W}" height="${H}" tabindex="0" aria-label="Expand ${c.id} ${c.name}"></canvas>
+   <footer><span class="fs"></span><nav><button data-m="demo">Demo</button><button data-m="cam">Webcam</button><button data-m="file">File</button></nav></footer>
+   <input type="file" accept="video/mp4,video/webm" hidden>`;
+  grid.append(el);
+  Object.assign(c,{el,cv:el.querySelector("canvas"),fs:el.querySelector(".fs"),input:el.querySelector("input")});
+  c.g=c.cv.getContext("2d");
+  c.cv.onclick=()=>openModal(c.i);
+  c.cv.onkeydown=e=>{ if(e.key==="Enter") openModal(c.i); };
+  el.querySelector("nav").onclick=e=>{ const m=e.target.dataset.m; if(m) setMode(c,m); };
+  c.input.onchange=()=>{ const f=c.input.files[0]; if(!f) return; stopSrc(c);
+    c.video.src=URL.createObjectURL(f); c.video.play().catch(()=>{}); c.mode="file"; markModes(c);
+    toast(`${c.id}: loaded ${f.name}. Indexing people in it…`);
+    c.video.addEventListener("loadedmetadata",()=>indexAll([c]),{once:true}); c.input.value=""; };
+  markModes(c);
+});
+function markModes(c){ c.el.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.m===c.mode)); }
+function stopSrc(c){
+  c.stream?.getTracks().forEach(t=>t.stop()); c.stream=null; c.video.srcObject=null;
+  if(c.video.src){ URL.revokeObjectURL(c.video.src); c.video.removeAttribute("src"); c.video.load(); }
+}
+let devices=[], baseStreams={};
+async function listDevices(){ try{ devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="videoinput"); }catch{} }
+// One real stream per physical camera; each tile gets a cheap clone so 8 tiles can share 1-3 cameras.
+async function baseStream(idx){
+  if(baseStreams[idx]?.active) return baseStreams[idx];
+  const id=devices[idx]?.deviceId;
+  return baseStreams[idx]=await navigator.mediaDevices.getUserMedia({video:{width:640,height:360,...(id?{deviceId:{exact:id}}:{})}});
+}
+async function setMode(c,m){
+  if(m==="file"){ c.input.click(); return; }
+  const again=c.mode==="cam"&&m==="cam";      // pressing Webcam again cycles to the next camera
+  stopSrc(c); c.t=0;
+  if(m==="cam"){
+    try{
+      const n=Math.max(devices.length,1);
+      c.devIdx=again?(c.devIdx+1)%n:(c.devIdx??c.i%n);
+      c.stream=(await baseStream(c.devIdx)).clone();
+      c.video.srcObject=c.stream; await c.video.play(); c.mode="cam";
+      if(!devices.length||!devices[0].label) await listDevices();
+      if(again) toast(`${c.id}: ${devices[c.devIdx]?.label||"camera "+(c.devIdx+1)}`);
+    }catch(e){ toast(`Camera unavailable (${e.message}). Needs https or localhost, and permission.`); c.mode="demo"; }
+  } else c.mode="demo";
+  markModes(c);
+}
+async function startLive(){
+  if(!navigator.mediaDevices?.getUserMedia) return toast("Camera API needs https or localhost.");
+  try{ (await navigator.mediaDevices.getUserMedia({video:true})).getTracks().forEach(t=>t.stop()); }
+  catch(e){ return toast("Camera permission denied: "+e.message); }
+  await listDevices();
+  for(const c of CAMS){ c.mode="demo"; c.devIdx=undefined; await setMode(c,"cam"); }
+  toast(`${devices.length} real camera(s) found, shared across 8 tiles. Press Webcam on a tile to switch its camera.`);
+  if(engine!=="clip") toast("Recognition of real video needs CLIP. Wait for it to load or use Retry CLIP load.");
+  else setAuto(true);
+}
+$("#bLive").onclick=startLive;
+
+let DB=[], cur=-1, detOn=false, detBoxes=[];
+const modal=$("#modal"), mcv=$("#mcv"), mg=mcv.getContext("2d"), scrub=$("#scrub");
+let hl=null;   // active highlight {i,t,box,pct}
+function openModal(i,ts,still,box,pct){
+  cur=i; const c=CAMS[i];
+  hl=box?{i,t:ts,box,pct}:null;
+  if(ts!=null&&c.mode==="file") c.video.pause(); if(ts!=null&&c.mode==="demo") c.paused=true;   // freeze on the matched frame
+  if(ts!=null){ if(c.mode==="file") c.video.currentTime=ts; else if(c.mode==="demo") c.t=ts; }
+  $("#mTitle").textContent=`${c.id} · ${c.name}`;
+  const st=$("#still"); st.hidden=!(still&&c.mode==="cam"); if(!st.hidden){ st.src=still; toast("A live camera can't rewind. The matched frame is shown in the corner."); }
+   modal.classList.add("open"); syncScrub(true); $("#mClose").focus();
+}
+function closeModal(){
+  if(cur>=0){ const c=CAMS[cur]; c.paused=false; if(c.mode==="file") c.video.play().catch(()=>{}); }
+  modal.classList.remove("open"); cur=-1; hl=null;
+}
+$("#mPlay").onclick=()=>{ const c=CAMS[cur]; if(c.mode==="file") c.video.paused?c.video.play():c.video.pause(); else c.paused=!c.paused; };
+// Dim everything except the match and outline it with a pulsing box + label
+function drawHL(g,h){
+  const X=h.box[0]*mcv.width,Y=h.box[1]*mcv.height,Wd=h.box[2]*mcv.width,Hh=h.box[3]*mcv.height;
+  g.save(); g.fillStyle="rgba(0,0,0,.5)"; g.beginPath(); g.rect(0,0,mcv.width,mcv.height); g.rect(X,Y,Wd,Hh); g.fill("evenodd");
+  g.lineWidth=3+Math.sin(performance.now()/180)*1.5; g.strokeStyle="#5eead4"; g.shadowColor="#5eead4"; g.shadowBlur=14; g.strokeRect(X,Y,Wd,Hh); g.shadowBlur=0;
+  const label=`match ${h.pct}%`; g.font="bold 16px system-ui"; const ty=Math.max(0,Y-24);
+  g.fillStyle="#5eead4"; g.fillRect(X,ty,g.measureText(label).width+12,24); g.fillStyle="#04201b"; g.fillText(label,X+6,ty+17); g.restore();
+}
+function syncScrub(init){
+  const c=CAMS[cur]; scrub.disabled=c.mode==="cam";
+  scrub.max=c.mode==="file"?(c.video.duration||60):LOOP;
+  if(init||document.activeElement!==scrub) scrub.value=c.mode==="file"?c.video.currentTime:c.t%LOOP;
+}
+scrub.oninput=()=>{ const c=CAMS[cur]; if(c.mode==="file") c.video.currentTime=+scrub.value; else c.t=+scrub.value; };
+$("#mClose").onclick=closeModal;
+modal.onclick=e=>{ if(e.target===modal) closeModal(); };
+addEventListener("keydown",e=>{ if(e.key==="Escape") closeModal(); });
+
+/* =====================================================================
+   OBJECT DETECTION OVERLAY (yolos-tiny; falls back to scene truth / motion scanner)
+   ===================================================================== */
+function setDet(on){
+  detOn=on; detBoxes=[]; $("#bDet").textContent=`Object detection: ${on?"on":"off"}`; $("#bDet").classList.toggle("on",on);
+  $("#mDet").classList.toggle("on",on); $("#bDet").setAttribute("aria-pressed",on);
+  if(on && TF && !detector && engine==="clip") loadDetector();
+}
+let detFailed=false;
+async function loadDetector(){
+  if(detector||detFailed||!TF) return;
+  try{ setStatus("Loading person detector (yolos-tiny)…"); detector=await TF.pipeline("object-detection",DET_MODEL); toast("Person detector ready"); }
+  catch(e){ detFailed=true; toast("Detector unavailable — searching image regions on a grid instead."); }
+}
+$("#bDet").onclick=$("#mDet").onclick=()=>setDet(!detOn);
+const dcv=document.createElement("canvas"), dg=dcv.getContext("2d",{willReadFrequently:true}); let prevPx=null, detBusy=false;
+async function runDetect(){
+  if(!detOn||cur<0||detBusy) return; detBusy=true; const c=CAMS[cur];
+  try{
+    if(detector){
+      dcv.width=W; dcv.height=H; drawCam(c,dg,W,H,clockOf(c),false);
+      const r=await detector(dcv.toDataURL("image/jpeg",.6),{threshold:.5});
+      detBoxes=r.map(o=>({label:`${o.label} ${(o.score*100|0)}%`,x:o.box.xmin,y:o.box.ymin,w:o.box.xmax-o.box.xmin,h:o.box.ymax-o.box.ymin}));
+    } else if(c.mode!=="demo"){            // lightweight motion scanner on a 32x18 grid
+      dcv.width=32; dcv.height=18; drawCam(c,dg,32,18,0,false);
+      const px=dg.getImageData(0,0,32,18).data; let x0=99,y0=99,x1=-1,y1=-1;
+      if(prevPx) for(let k=0;k<576;k++){ if(Math.abs(px[k*4]-prevPx[k*4])+Math.abs(px[k*4+1]-prevPx[k*4+1])>60){
+        const x=k%32,y=k/32|0; x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y); } }
+      prevPx=px; detBoxes=x1>=0?[{label:"motion",x:x0*10,y:y0*10,w:(x1-x0+1)*10,h:(y1-y0+1)*10}]:[];
+    }
+  }catch(e){ console.warn(e); detector=null; }
+  detBusy=false;
+}
+setInterval(runDetect,1000);
+function drawBoxes(g,boxes){
+  g.save(); g.scale(mcv.width/W,mcv.height/H); g.lineWidth=1.5; g.font="9px ui-monospace,monospace";
+  for(const b of boxes){ g.strokeStyle="#5eead4"; g.strokeRect(b.x,b.y,b.w,b.h); g.fillStyle="#5eead4"; g.fillRect(b.x,b.y-10,b.label.length*5.4+4,10);
+    g.fillStyle="#04201b"; g.fillText(b.label,b.x+2,b.y-2); }
+  g.restore();
+}
+
+/* =====================================================================
+   MAIN RENDER LOOP (~14 fps; tiles pause while the modal is open)
+   ===================================================================== */
+let last=performance.now();
+function loop(now){
+  requestAnimationFrame(loop);
+  const dt=now-last; if(dt<70) return; last=now;
+  for(const c of CAMS) if(c.mode!=="file"&&!c.paused) c.t+=Math.min(dt,250)/1000;
+  if(cur>=0){
+    const c=CAMS[cur]; drawCam(c,mg,mcv.width,mcv.height,clockOf(c));
+    if(detOn) drawBoxes(mg,detector||c.mode!=="demo"?detBoxes:c.boxes);
+    if(hl&&hl.i===cur&&Math.abs((c.mode==="demo"?c.t%LOOP:clockOf(c))-hl.t)<1.5) drawHL(mg,hl);
+    syncScrub();
+  } else for(const c of CAMS){
+    drawCam(c,c.g,W,H,clockOf(c)); c.frame++;
+    if(c.frame%6===0) c.fs.textContent=`F${String(c.frame).padStart(5,"0")} · ${c.mode} · ${DB.filter(f=>f.cameraId===c.id).length} indexed`;
+  }
+}
+requestAnimationFrame(loop);
+
+/* =====================================================================
+   KEYFRAME EXTRACTION & VECTOR INDEX
+   ===================================================================== */
+const SW=960, SH=540;   // frames are captured at 960x540 so small people are still detectable
+const scratch=document.createElement("canvas"); scratch.width=SW; scratch.height=SH; const sg=scratch.getContext("2d");
+const thumb=document.createElement("canvas"); thumb.width=320; thumb.height=180; const tg=thumb.getContext("2d");
+function seek(v,t){ return new Promise(res=>{ const done=()=>{v.removeEventListener("seeked",done);res();}; v.addEventListener("seeked",done); v.currentTime=t; setTimeout(done,1500); }); }
+
+/* Person finder: yolos-tiny boxes (pixels of the 960x540 scratch canvas). Demo feeds use their known boxes.
+   If no detector is available, a 3x2 grid of regions is searched instead so highlighting still works. */
+async function personBoxes(c,max){
+  if(c.mode==="demo") return c.boxes.filter(b=>b.label==="person").map(b=>({x:b.x*SW/W,y:b.y*SH/H,w:b.w*SW/W,h:b.h*SH/H,score:1}));
+  if(!detector) await loadDetector();
+  if(detector){
+    const r=await detector(scratch.toDataURL("image/jpeg",.75),{threshold:.35});
+    return r.filter(o=>o.label==="person").sort((a,b)=>b.score-a.score).slice(0,max)
+      .map(o=>({x:o.box.xmin,y:o.box.ymin,w:o.box.xmax-o.box.xmin,h:o.box.ymax-o.box.ymin,score:o.score})).filter(b=>b.w>20&&b.h>30);
+  }
+  const g=[]; for(let r=0;r<2;r++) for(let q=0;q<3;q++) g.push({x:q*SW/3,y:r*SH/2,w:SW/3,h:SH/2,score:0});
+  return g;
+}
+// Square crop (letterboxed) so CLIP's centre-crop never cuts off a head or feet
+const sq=document.createElement("canvas"); sq.width=sq.height=224; const qg=sq.getContext("2d");
+async function embedCrop(cx,cy,side){
+  qg.fillStyle="#000"; qg.fillRect(0,0,224,224); qg.drawImage(scratch,cx-side/2,cy-side/2,side,side,0,0,224,224);
+  return embedImage(sq.toDataURL("image/jpeg",.85),"");
+}
+/* One keyframe = whole-frame embedding + per-person regions (body crop and head crop) with their boxes */
+async function captureFrame(c,t,regions=true,maxP=6){
+  drawCam(c,sg,SW,SH,t,false); tg.drawImage(scratch,0,0,320,180);
+  const rec={cameraId:c.id,cameraName:c.name,timestamp:+t.toFixed(1),thumbnailDataUrl:thumb.toDataURL("image/jpeg",.65),
+    embedding:await embedImage(scratch.toDataURL("image/jpeg",.85),c.tags),engine};
+  if(c.mode==="cam") rec.at=Date.now();
+  if(regions&&engine==="clip"){
+    rec.regions=[];
+    for(const b of await personBoxes(c,maxP)){
+      const hs=Math.max(b.h*.42,b.w*1.1), r={box:[b.x/SW,b.y/SH,b.w/SW,b.h/SH].map(v=>+v.toFixed(3)),
+        embedding:await embedCrop(b.x+b.w/2,b.y+b.h/2,Math.max(b.w,b.h)*1.15)};
+      if(b.score>0) r.head=await embedCrop(b.x+b.w/2,b.y+hs*.45,hs);   // head crop makes small details (caps, glasses) searchable
+      rec.regions.push(r);
+    }
+  }
+  return rec;
+}
+
+let indexing=false;
+async function indexAll(list=CAMS){
+  if(indexing) return;
+  if(engine==="loading"){ toast("Waiting for CLIP to finish loading…"); while(engine==="loading") await sleep(500); }
+  indexing=true; $("#bIndex").disabled=true;
+  const jobs=[];
+  for(const c of list){
+    if(engine!=="clip"&&c.mode!=="demo") continue;   // real video needs CLIP
+    if(c.mode==="demo") for(let t=0;t<LOOP;t+=STEP) jobs.push([c,t]);
+    else if(c.mode==="file"){ const d=Math.min(c.video.duration||0,180); for(let t=0;t<d;t+=STEP) jobs.push([c,t]); }
+    else for(let k=0;k<5;k++) jobs.push([c,null]);   // live webcam: 5 real-time samples, 2 s apart
+  }
+  if(!jobs.length){ indexing=false; $("#bIndex").disabled=false; return toast(engine!=="clip"?"Real video needs the CLIP model (not loaded).":"Nothing to index."); }
+  DB=DB.filter(f=>!list.some(c=>c.id===f.cameraId));   // re-index replaces earlier frames
+  const resume=list.filter(c=>c.mode==="file"&&!c.video.paused);
+  let n=0;
+  try{
+    for(const [c,t0] of jobs){
+      let t=t0;
+      if(t0==null){ await sleep(STEP*1000); t=c.t; }
+      else if(c.mode==="file"){ c.video.pause(); await seek(c.video,t); }
+      setStatus(`Indexing ${n+1}/${jobs.length}: ${c.id} @ ${mmss(t)} (finding people…)`,n/jobs.length*100);
+      DB.push(await captureFrame(c,t,true,6)); n++;
+      await sleep(0);   // yield so the UI stays responsive
+    }
+    saveDB(); setStatus(`Indexed ${DB.length} frames with ${engine==="clip"?"CLIP + person regions":"keyword vectors"}`,100); toast("Indexing complete. Try a search.");
+    if($("#q").value) search();
+  }catch(e){ console.error(e); toast("Indexing stopped: "+e.message); }
+  resume.forEach(c=>c.video.play().catch(()=>{}));
+  indexing=false; $("#bIndex").disabled=false;
+}
+function saveDB(){
+  try{ localStorage.setItem(LS_KEY,JSON.stringify(DB)); }
+  catch(e){ toast("Index is too big for localStorage — it stays in memory. Use Export JSON to keep it."); }
+}
+try{ DB=JSON.parse(localStorage.getItem(LS_KEY)||"[]"); }catch{ DB=[]; }
+
+$("#bIndex").onclick=()=>indexAll();
+$("#bAdd").onclick=()=>(CAMS.find(c=>c.mode==="demo")||CAMS[0]).input.click();
+/* Continuous recognition: one live frame at a time, round-robin across live cameras, as fast as the CPU allows.
+   Keeps a rolling window of 200 frames per camera so memory stays small. */
+let auto=false, autoN=0;
+function setAuto(on){
+  if(on&&engine!=="clip") return toast("Auto-index needs the CLIP model.");
+  auto=on; $("#bAuto").textContent=`Auto-index live: ${on?"on":"off"}`; $("#bAuto").classList.toggle("on",on); $("#bAuto").setAttribute("aria-pressed",on);
+  if(on) autoLoop();
+}
+async function autoLoop(){
+  let k=0;
+  while(auto){
+    const live=CAMS.filter(c=>c.mode==="cam");
+    if(!live.length||indexing||cur>=0&&detBusy){ await sleep(800); continue; }
+    const c=live[k++%live.length], t=clockOf(c);
+    try{
+      DB.push(await captureFrame(c,t,true,4));
+      const mine=DB.filter(f=>f.cameraId===c.id&&f.at);
+      if(mine.length>200) DB.splice(DB.indexOf(mine[0]),1);
+      if(++autoN%20===0){ saveDB(); setStatus(`Live recognition: ${DB.length} frames indexed`,100); }
+    }catch(e){ console.warn(e); await sleep(1000); }
+    await sleep(200);
+  }
+}
+$("#bAuto").onclick=()=>setAuto(!auto);
+$("#bClr").onclick=()=>{ DB=[]; localStorage.removeItem(LS_KEY); $("#results").innerHTML='<p class="empty">Index cleared.</p>'; toast("Index cleared"); };
+$("#bExp").onclick=()=>{
+  const a=Object.assign(document.createElement("a"),{href:URL.createObjectURL(new Blob([JSON.stringify(DB)],{type:"application/json"})),download:"cctv-index.json"});
+  a.click(); URL.revokeObjectURL(a.href);
+};
+$("#bImp").onclick=()=>$("#fImp").click();
+$("#fImp").onchange=async e=>{
+  try{
+    const d=JSON.parse(await e.target.files[0].text());
+    if(!Array.isArray(d)||!d.every(f=>f.embedding?.length===512&&String(f.thumbnailDataUrl).startsWith("data:image/"))) throw new Error("not a valid index file");
+    DB=d; saveDB(); toast(`Imported ${d.length} frames`);
+  }catch(err){ toast("Import failed: "+err.message); }
+  e.target.value="";
+};
+
+/* =====================================================================
+   NATURAL-LANGUAGE SEARCH
+   ===================================================================== */
+const SUGGEST=["person with red backpack","white delivery van","unauthorized person near server door","person running"];
+$("#chips").innerHTML=SUGGEST.map(s=>`<button>${s}</button>`).join("");
+$("#chips").onclick=e=>{ if(e.target.tagName==="BUTTON"){ $("#q").value=e.target.textContent; search(); } };
+let qTimer; $("#q").oninput=()=>{ clearTimeout(qTimer); qTimer=setTimeout(search,350); };
+$("#q").onkeydown=e=>{ if(e.key==="Enter"){ clearTimeout(qTimer); search(); } };
+
+// CLIP cosine scores sit around 0.18–0.35, so stretch them into a readable confidence; keyword scores are already 0–1.
+// CLIP cosine scores sit around 0.18–0.35, so stretch them into a readable confidence; keyword scores are already 0–1.
+const confidence=(s,eng)=>Math.round(Math.max(0,Math.min(1,eng==="clip"?(s-.18)/.17:s))*100);
+async function search(){
+  const q=$("#q").value.trim(), box=$("#results"); if(!q) return;
+  if(!DB.length){ box.innerHTML='<p class="empty">Nothing indexed yet. Add a video or press “Index All 8 Feeds” first.</p>'; return; }
+  if(engine==="loading") return toast("AI engine still loading…");
+  try{
+    const qv=await embedText(q), t0=performance.now();
+    const pool=DB.filter(f=>f.engine===engine);
+    if(!pool.length){ box.innerHTML=`<p class="empty">Stored frames were made with a different engine than the current one (${esc(engine)}). Re-index to search.</p>`; return; }
+    // Score = best of whole frame, any person crop, or any head crop; the winning region becomes the highlight box.
+    const ranked=pool.map(f=>{ let s=dot(qv,f.embedding), b=null;
+      for(const r of f.regions||[]){ const rs=Math.max(dot(qv,r.embedding),r.head?dot(qv,r.head):0); if(rs>s){ s=rs; b=r.box; } }
+      return {f,s,b}; }).sort((a,b)=>b.s-a.s);
+    const top=[];   // skip near-duplicate neighbours (same camera within 4 s)
+    for(const r of ranked){ if(top.length>=16) break;
+      if(!top.some(x=>x.f.cameraId===r.f.cameraId&&Math.abs(x.f.timestamp-r.f.timestamp)<4)) top.push(r); }
+    $("#resMeta").textContent=`${pool.length} frames searched in ${(performance.now()-t0).toFixed(0)} ms`;
+    box.innerHTML=top.map(({f,s,b},k)=>{ const p=confidence(s,engine);
+      const hb=b?`<i class="bx" style="left:${b[0]*100}%;top:${b[1]*100}%;width:${b[2]*100}%;height:${b[3]*100}%"></i>`:"";
+      return `<article class="glass card" style="animation-delay:${k*25}ms"><span class="hl"><img alt="" src="${f.thumbnailDataUrl}">${hb}</span><div>
+        <span class="badge ${p<40?"lo":""}">${p}% Match</span>
+        <span><b>${esc(f.cameraId)}</b> · ${esc(f.cameraName)} · ${f.at?new Date(f.at).toLocaleTimeString():mmss(f.timestamp)}</span>
+        <button data-cam="${esc(f.cameraId)}" data-t="${+f.timestamp}" data-p="${p}" data-box="${b?b.join(","):""}">Jump to Clip</button></div></article>`; }).join("");
+  }catch(e){ console.error(e); toast("Search failed: "+e.message); }
+}
+$("#results").onclick=e=>{
+  const b=e.target.closest("button[data-cam]"); if(!b) return;
+  const i=CAMS.findIndex(c=>c.id===b.dataset.cam);
+  if(i>=0) openModal(i,+b.dataset.t,b.closest(".card").querySelector("img").src,b.dataset.box?b.dataset.box.split(",").map(Number):null,b.dataset.p);
+};
+
+/* =====================================================================
+   BOOT
+   ===================================================================== */
+$("#bModel").onclick=()=>{ if(engine==="loading"){ useFallback("chosen by you"); } else if(engine==="clip"){ useFallback("chosen by you"); } else loadModels(); };
+loadModels().then(()=>{ if(detOn&&engine==="clip") loadDetector(); });
+</script>
+</body>
+</html>
