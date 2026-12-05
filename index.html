@@ -174,11 +174,13 @@ async function loadModels(){
   for(const src of ["remote","local"]){
     try{
       TF.env.allowRemoteModels = src==="remote"; TF.env.allowLocalModels = src==="local"; TF.env.localModelPath="./models/";
-      const o={progress_callback:progress};
-      tok = await TF.AutoTokenizer.from_pretrained(MODEL,o);
-      txtModel = await TF.CLIPTextModelWithProjection.from_pretrained(MODEL,o);
-      proc = await TF.AutoProcessor.from_pretrained(MODEL,o);
-      visModel = await TF.CLIPVisionModelWithProjection.from_pretrained(MODEL,o);
+      // A FRESH options object per call: from_pretrained writes model_file_name into it, so sharing one
+      // object made the vision model load the text model's weights ("Missing the following inputs: input_ids").
+      const o=()=>({progress_callback:progress});
+      tok = await TF.AutoTokenizer.from_pretrained(MODEL,o());
+      txtModel = await TF.CLIPTextModelWithProjection.from_pretrained(MODEL,o());
+      proc = await TF.AutoProcessor.from_pretrained(MODEL,o());
+      visModel = await TF.CLIPVisionModelWithProjection.from_pretrained(MODEL,o());
       engine="clip"; setStatus(`CLIP ready (${src==="remote"?"downloaded / cached":"local files"}) — runs on CPU, no GPU needed`,100);
       return;
     }catch(e){ console.warn("Model load failed from",src,e); }
